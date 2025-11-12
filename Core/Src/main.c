@@ -25,6 +25,7 @@
 /* USER CODE BEGIN Includes */
 #include "bootloader.h"
 #include "stdio.h"
+#include "sdcard.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -168,9 +169,28 @@ void Boot_Process_Init (void)
 	printf("***System Boot demo***\r\n");
 
 	/* Synchronize with target bootloader ###################################### */
-	stm32_init(&huart2,&BootDataCmd);
-	stm32_read_memory(&huart2, TARGET_OPB_START_ADDRESS, RxBuffer, 32);
-	stm32_erase_memory(&huart2,EX_EMEM_COMMAND,1,0xFF);
+  stm32_init(&huart2,&BootDataCmd);
+  stm32_read_memory(&huart2, TARGET_OPB_START_ADDRESS, RxBuffer, 32);
+  stm32_erase_memory(&huart2,EX_EMEM_COMMAND,1,0xFF);
+
+  /* Try programming from microSD first (file: prog.bin) */
+  if (sd_mount() == 0)
+  {
+    printf("microSD mounted, attempting to program from prog.bin\r\n");
+    if (sd_program_from_file("prog.bin", &huart2, TARGET_FLASH_START_ADDRESS) == 0)
+    {
+      sd_unmount();
+      /* verify/read back and execute */
+      stm32_read_memory(&huart2, TARGET_FLASH_START_ADDRESS, RxBuffer, 32);
+      stm32_go(&huart2, TARGET_FLASH_START_ADDRESS);
+      return;
+    }
+    else
+    {
+      sd_unmount();
+      printf("microSD programming failed, falling back to IMAGE_ADDRESS method\r\n");
+    }
+  }
 
 	/* Verifies when scan variable achieved last data of the Image to be programmed */
 	while (scan == 0xFFFFFFFF)
